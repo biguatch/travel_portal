@@ -1,5 +1,7 @@
 """Activities agent for finding things to do."""
 
+from dataclasses import dataclass
+
 from pydantic_ai import Agent, RunContext
 
 from models.recommendations import ActivityRecommendation
@@ -7,14 +9,21 @@ from models.trip_requirements import TripRequirements
 from services.serpapi_service import SerpAPIService
 
 
+@dataclass(frozen=True)
+class ActivitiesAgentDependency:
+    """Dependencies for ActivitiesAgent."""
+
+    api_service: SerpAPIService
+
+
 class ActivitiesAgent:
     """Agent to find and recommend activities."""
 
     def __init__(self, model: str = "openai:gpt-4o"):
         """Initialize the activities agent."""
-        self.agent = Agent[SerpAPIService, list[ActivityRecommendation]](
+        self.agent = Agent[ActivitiesAgentDependency, list[ActivityRecommendation]](
             model,
-            deps_type=SerpAPIService,
+            deps_type=ActivitiesAgentDependency,
             output_type=list[ActivityRecommendation],
             system_prompt="""You are an activities and experiences expert.
 Your task is to find the best activities and things to do based on trip requirements.
@@ -34,10 +43,13 @@ Include a good mix of categories and price points.
 
         @self.agent.tool
         async def search_activities(
-            ctx: RunContext[SerpAPIService], destination: str, trip_type: str, budget: float
+            ctx: RunContext[ActivitiesAgentDependency],
+            destination: str,
+            trip_type: str,
+            budget: float,
         ) -> list[ActivityRecommendation]:
             """Search for activities at the destination."""
-            return await ctx.deps.search_activities(destination, trip_type, budget)
+            return await ctx.deps.api_service.search_activities(destination, trip_type, budget)
 
     async def find_activities(
         self, requirements: TripRequirements, api_service: SerpAPIService
@@ -64,5 +76,6 @@ Additional preferences: {requirements.preferences or "None"}
 Find diverse and engaging activities that fit the trip type and budget.
 """
 
-        result = await self.agent.run(prompt, deps=api_service)
+        deps = ActivitiesAgentDependency(api_service=api_service)
+        result = await self.agent.run(prompt, deps=deps)
         return result.output

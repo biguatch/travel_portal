@@ -1,5 +1,6 @@
 """Flights agent for finding flight options."""
 
+from dataclasses import dataclass
 from datetime import datetime
 
 from pydantic_ai import Agent, RunContext
@@ -9,14 +10,21 @@ from models.trip_requirements import TripRequirements
 from services.serpapi_service import SerpAPIService
 
 
+@dataclass(frozen=True)
+class FlightsAgentDependency:
+    """Dependencies for FlightsAgent."""
+
+    api_service: SerpAPIService
+
+
 class FlightsAgent:
     """Agent to find and recommend flights."""
 
     def __init__(self, model: str = "openai:gpt-4o"):
         """Initialize the flights agent."""
-        self.agent = Agent[SerpAPIService, dict[str, list[FlightOption]]](
+        self.agent = Agent[FlightsAgentDependency, dict[str, list[FlightOption]]](
             model,
-            deps_type=SerpAPIService,
+            deps_type=FlightsAgentDependency,
             output_type=dict[str, list[FlightOption]],
             system_prompt="""You are a flight booking expert.
 Your task is to find the best flight options based on trip requirements.
@@ -35,7 +43,7 @@ Sort by a balance of price and convenience (prefer non-stop or fewer stops).
 
         @self.agent.tool
         async def search_flights(
-            ctx: RunContext[SerpAPIService],
+            ctx: RunContext[FlightsAgentDependency],
             origin: str,
             destination: str,
             departure_date: str,
@@ -43,7 +51,9 @@ Sort by a balance of price and convenience (prefer non-stop or fewer stops).
         ) -> list[FlightOption]:
             """Search for flights between origin and destination."""
             departure_dt = datetime.fromisoformat(departure_date)
-            return await ctx.deps.search_flights(origin, destination, departure_dt, is_return)
+            return await ctx.deps.api_service.search_flights(
+                origin, destination, departure_dt, is_return
+            )
 
     async def find_flights(
         self, requirements: TripRequirements, api_service: SerpAPIService
@@ -74,5 +84,6 @@ Trip type: {requirements.trip_type.value}
 Search for both outbound and return flights. Prioritize good value and convenience.
 """
 
-        result = await self.agent.run(prompt, deps=api_service)
+        deps = FlightsAgentDependency(api_service=api_service)
+        result = await self.agent.run(prompt, deps=deps)
         return result.output

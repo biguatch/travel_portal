@@ -1,5 +1,7 @@
 """Hotels agent for finding accommodation."""
 
+from dataclasses import dataclass
+
 from pydantic_ai import Agent, RunContext
 
 from models.recommendations import HotelRecommendation
@@ -7,14 +9,21 @@ from models.trip_requirements import TripRequirements
 from services.serpapi_service import SerpAPIService
 
 
+@dataclass(frozen=True)
+class HotelsAgentDependency:
+    """Dependencies for HotelsAgent."""
+
+    api_service: SerpAPIService
+
+
 class HotelsAgent:
     """Agent to find and recommend hotels."""
 
     def __init__(self, model: str = "openai:gpt-4o"):
         """Initialize the hotels agent."""
-        self.agent = Agent[SerpAPIService, list[HotelRecommendation]](
+        self.agent = Agent[HotelsAgentDependency, list[HotelRecommendation]](
             model,
-            deps_type=SerpAPIService,
+            deps_type=HotelsAgentDependency,
             output_type=list[HotelRecommendation],
             system_prompt="""You are a hotel booking expert.
 Your task is to find the best hotel options based on the trip requirements.
@@ -33,14 +42,14 @@ Return a curated list of 2-3 best hotel options, sorted by relevance to the trip
 
         @self.agent.tool
         async def search_hotels(
-            ctx: RunContext[SerpAPIService],
+            ctx: RunContext[HotelsAgentDependency],
             destination: str,
             num_travelers: int,
             trip_type: str,
             budget_per_night: float,
         ) -> list[HotelRecommendation]:
             """Search for hotels at the destination."""
-            return await ctx.deps.search_hotels(
+            return await ctx.deps.api_service.search_hotels(
                 destination, num_travelers, trip_type, budget_per_night
             )
 
@@ -74,5 +83,6 @@ Budget per night: ${budget_per_night:.2f}
 Additional preferences: {requirements.preferences or "None"}
 """
 
-        result = await self.agent.run(prompt, deps=api_service)
+        deps = HotelsAgentDependency(api_service=api_service)
+        result = await self.agent.run(prompt, deps=deps)
         return result.output

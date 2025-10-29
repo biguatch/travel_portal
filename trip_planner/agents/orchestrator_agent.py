@@ -1,5 +1,7 @@
 """Orchestrator agent to coordinate all trip planning agents."""
 
+from dataclasses import dataclass
+
 from pydantic_ai import Agent
 
 from models.trip_plan import TripPlan
@@ -12,16 +14,15 @@ from .flights_agent import FlightsAgent
 from .hotels_agent import HotelsAgent
 
 
+@dataclass(frozen=True)
 class OrchestratorDeps:
     """Dependencies for orchestrator agent."""
 
-    def __init__(self, api_service: SerpAPIService):
-        """Initialize dependencies."""
-        self.api_service = api_service
-        self.hotels_agent = HotelsAgent()
-        self.flights_agent = FlightsAgent()
-        self.activities_agent = ActivitiesAgent()
-        self.attractions_agent = AttractionsAgent()
+    api_service: SerpAPIService
+    hotels_agent: HotelsAgent
+    flights_agent: FlightsAgent
+    activities_agent: ActivitiesAgent
+    attractions_agent: AttractionsAgent
 
 
 class OrchestratorAgent:
@@ -47,7 +48,13 @@ Be concise but informative. Focus on value and experience. Make it personal and 
         )
 
     async def create_trip_plan(
-        self, requirements: TripRequirements, api_service: SerpAPIService
+        self,
+        requirements: TripRequirements,
+        api_service: SerpAPIService,
+        hotels_agent: HotelsAgent,
+        flights_agent: FlightsAgent,
+        activities_agent: ActivitiesAgent,
+        attractions_agent: AttractionsAgent,
     ) -> TripPlan:
         """
         Create a complete trip plan by coordinating all agents.
@@ -55,11 +62,21 @@ Be concise but informative. Focus on value and experience. Make it personal and 
         Args:
             requirements: Trip requirements
             api_service: API service for searches
+            hotels_agent: Hotels agent instance
+            flights_agent: Flights agent instance
+            activities_agent: Activities agent instance
+            attractions_agent: Attractions agent instance
 
         Returns:
             Complete trip plan
         """
-        deps = OrchestratorDeps(api_service)
+        deps = OrchestratorDeps(
+            api_service=api_service,
+            hotels_agent=hotels_agent,
+            flights_agent=flights_agent,
+            activities_agent=activities_agent,
+            attractions_agent=attractions_agent,
+        )
 
         # Gather all recommendations directly (not using tools to avoid serialization issues)
         hotels = await deps.hotels_agent.find_hotels(requirements, api_service)

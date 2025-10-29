@@ -9,7 +9,11 @@ from rich.markdown import Markdown
 from rich.panel import Panel
 from rich.table import Table
 
+from agents.activities_agent import ActivitiesAgent
+from agents.attractions_agent import AttractionsAgent
 from agents.conversation_agent import ConversationAgent
+from agents.flights_agent import FlightsAgent
+from agents.hotels_agent import HotelsAgent
 from agents.orchestrator_agent import OrchestratorAgent
 from models.trip_plan import TripPlan
 from services.serpapi_service import SerpAPIService
@@ -199,6 +203,12 @@ async def main():
     orchestrator_agent = OrchestratorAgent()
     api_service = SerpAPIService()
 
+    # Initialize specialized agents
+    hotels_agent = HotelsAgent()
+    flights_agent = FlightsAgent()
+    activities_agent = ActivitiesAgent()
+    attractions_agent = AttractionsAgent()
+
     # Conversation loop
     message_history = None
     requirements = None
@@ -236,7 +246,14 @@ async def main():
             with console.status(
                 "[bold yellow]Coordinating with specialized agents to build your trip plan...[/bold yellow]"
             ):
-                trip_plan = await orchestrator_agent.create_trip_plan(requirements, api_service)
+                trip_plan = await orchestrator_agent.create_trip_plan(
+                    requirements=requirements,
+                    api_service=api_service,
+                    hotels_agent=hotels_agent,
+                    flights_agent=flights_agent,
+                    activities_agent=activities_agent,
+                    attractions_agent=attractions_agent,
+                )
 
             display_trip_plan(trip_plan)
 

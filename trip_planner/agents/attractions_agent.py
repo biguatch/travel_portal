@@ -1,5 +1,7 @@
 """Attractions agent for finding tourist attractions."""
 
+from dataclasses import dataclass
+
 from pydantic_ai import Agent, RunContext
 
 from models.recommendations import AttractionRecommendation
@@ -7,14 +9,21 @@ from models.trip_requirements import TripRequirements
 from services.serpapi_service import SerpAPIService
 
 
+@dataclass(frozen=True)
+class AttractionsAgentDependency:
+    """Dependencies for AttractionsAgent."""
+
+    api_service: SerpAPIService
+
+
 class AttractionsAgent:
     """Agent to find and recommend tourist attractions using SerpAPI."""
 
     def __init__(self, model: str = "openai:gpt-4o"):
         """Initialize the attractions agent with SerpAPI search capability."""
-        self.agent = Agent[SerpAPIService, list[AttractionRecommendation]](
+        self.agent = Agent[AttractionsAgentDependency, list[AttractionRecommendation]](
             model,
-            deps_type=SerpAPIService,
+            deps_type=AttractionsAgentDependency,
             output_type=list[AttractionRecommendation],
             system_prompt="""You are a tourist attractions expert using real-time Google search to find VERIFIED attractions.
 
@@ -62,7 +71,7 @@ OUTPUT REQUIREMENTS:
 
         @self.agent.tool
         async def search_attractions(
-            ctx: RunContext[SerpAPIService], destination: str, trip_type: str
+            ctx: RunContext[AttractionsAgentDependency], destination: str, trip_type: str
         ) -> list[AttractionRecommendation]:
             """Search for real tourist attractions using Google search via SerpAPI.
 
@@ -77,7 +86,7 @@ OUTPUT REQUIREMENTS:
             Returns:
                 List of real attractions from Google search results
             """
-            return await ctx.deps.search_attractions(destination, trip_type)
+            return await ctx.deps.api_service.search_attractions(destination, trip_type)
 
     async def find_attractions(
         self, requirements: TripRequirements, api_service: SerpAPIService
@@ -107,5 +116,6 @@ IMPORTANT:
 Use the search_attractions tool now!
 """
 
-        result = await self.agent.run(prompt, deps=api_service)
+        deps = AttractionsAgentDependency(api_service=api_service)
+        result = await self.agent.run(prompt, deps=deps)
         return result.output
