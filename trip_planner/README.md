@@ -34,7 +34,8 @@ trip_planner/
 │   ├── recommendations.py    # Recommendation models
 │   └── trip_plan.py          # Complete trip plan model
 ├── services/                  # External services
-│   └── mock_api_service.py   # Mock API for demo
+│   ├── serpapi_config.py     # SerpAPI configuration
+│   └── serpapi_service.py    # SerpAPI integration for real-time search
 └── main.py                    # Main chat application
 ```
 
@@ -81,12 +82,14 @@ uv sync
 cp .env.example .env
 ```
 
-6. Edit `.env` and add your OpenAI API key:
+6. Edit `.env` and add your API keys:
 ```
-OPENAI_API_KEY=your_actual_api_key_here
+OPENAI_API_KEY=your_actual_openai_key_here
+SERPAPI_API_KEY=your_actual_serpapi_key_here
 ```
 
-Get your API key from: https://platform.openai.com/api-keys
+Get your OpenAI API key from: https://platform.openai.com/api-keys
+Get your SerpAPI key from: https://serpapi.com/
 
 ## Usage
 
