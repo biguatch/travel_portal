@@ -13,8 +13,11 @@ AI Trip Planner is a multi-agent application built with Pydantic AI. It uses spe
 # Install dependencies
 uv sync
 
-# Setup environment (copy and edit with your OpenAI API key)
+# Setup environment (copy and edit with your API keys)
 cp .env.example .env
+# Edit .env and add:
+# - OPENAI_API_KEY (required)
+# - SERPAPI_API_KEY (required - get from https://serpapi.com/)
 ```
 
 ### Running the Application
@@ -58,9 +61,9 @@ The application uses a **hierarchical agent delegation pattern**:
    - Synthesizes results into executive summary
 
 3. **Specialized Agents** (Hotels, Flights, Activities, Attractions)
-   - Each has `deps_type=MockAPIService` for API access
+   - Each has `deps_type=SerpAPIService` for real-time search API access
    - Define tools using `@agent.tool` decorator within `__init__`
-   - Tools are closures that capture `ctx: RunContext[MockAPIService]`
+   - Tools are closures that capture `ctx: RunContext[SerpAPIService]`
    - Return strongly-typed Pydantic model lists
 
 ### Key Architecture Patterns
@@ -69,10 +72,10 @@ The application uses a **hierarchical agent delegation pattern**:
 ```python
 # Tools must be defined in __init__ to access self.agent
 def __init__(self, model: str = 'openai:gpt-4o'):
-    self.agent = Agent[MockAPIService, list[HotelRecommendation]](...)
+    self.agent = Agent[SerpAPIService, list[HotelRecommendation]](...)
     
     @self.agent.tool
-    async def search_hotels(ctx: RunContext[MockAPIService], ...):
+    async def search_hotels(ctx: RunContext[SerpAPIService], ...):
         return await ctx.deps.search_hotels(...)
 ```
 
@@ -80,16 +83,17 @@ def __init__(self, model: str = 'openai:gpt-4o'):
 ```python
 # OrchestratorDeps holds all specialized agent instances
 class OrchestratorDeps:
-    def __init__(self, api_service: MockAPIService):
+    def __init__(self, api_service: SerpAPIService):
         self.api_service = api_service
         self.hotels_agent = HotelsAgent()
         # ... other agents
 
-# Tools convert dict -> Pydantic model for type safety
-@self.agent.tool
-async def get_hotel_recommendations(ctx, requirements_dict: dict):
-    requirements = TripRequirements(**requirements_dict)
-    return await ctx.deps.hotels_agent.find_hotels(requirements, ctx.deps.api_service)
+# Agents are called directly, not via tools (to avoid serialization issues)
+async def create_trip_plan(self, requirements, api_service):
+    deps = OrchestratorDeps(api_service)
+    hotels = await deps.hotels_agent.find_hotels(requirements, api_service)
+    flights_dict = await deps.flights_agent.find_flights(requirements, api_service)
+    # ... etc
 ```
 
 **Message History Management:**
@@ -133,6 +137,7 @@ All models in `models/` are standard Pydantic `BaseModel` classes:
 
 - **Recommendations**: Hotel, Flight, Activity, Attraction models
   - FlightOption has `duration_hours` computed property
+  - ActivityRecommendation and AttractionRecommendation include optional `url` field
   - Models use Field() with descriptions for AI understanding
 
 - **TripPlan**: Aggregates all recommendations
@@ -174,15 +179,15 @@ for msg in result.new_messages():
    ```python
    class NewAgent:
        def __init__(self, model: str = 'openai:gpt-4o'):
-           self.agent = Agent[MockAPIService, OutputType](
+           self.agent = Agent[SerpAPIService, OutputType](
                model,
-               deps_type=MockAPIService,
+               deps_type=SerpAPIService,
                output_type=OutputType,
                system_prompt="..."
            )
            
            @self.agent.tool
-           async def tool_name(ctx: RunContext[MockAPIService], ...):
+           async def tool_name(ctx: RunContext[SerpAPIService], ...):
                return await ctx.deps.method(...)
        
        async def find_things(self, requirements, api_service):
@@ -195,30 +200,58 @@ for msg in result.new_messages():
    self.new_agent = NewAgent()
    ```
 
-3. Add tool in `OrchestratorAgent.__init__`:
+3. Update `create_trip_plan` to call agent directly:
    ```python
-   @self.agent.tool
-   async def get_new_recommendations(ctx, requirements_dict):
-       requirements = TripRequirements(**requirements_dict)
-       return await ctx.deps.new_agent.find_things(requirements, ctx.deps.api_service)
+   async def create_trip_plan(self, requirements, api_service):
+       deps = OrchestratorDeps(api_service)
+       new_things = await deps.new_agent.find_things(requirements, api_service)
+       # Add to TripPlan construction
    ```
 
-4. Update `create_trip_plan` to call agent and add to TripPlan model
+4. Add new field to TripPlan model and update display in `main.py`
 
-### Replacing MockAPIService
+### SerpAPI Service Implementation
 
-The `MockAPIService` is intentionally structured to be replaced:
-- Each method signature matches what agents expect
-- Return types are already the Pydantic models
-- Async methods ready for real API calls
-- Simply swap implementation with real API clients (httpx recommended)
+The `SerpAPIService` provides real-time search capabilities:
+- **Hotels**: Google Hotels API - returns real hotel listings with prices, ratings, amenities
+- **Flights**: Google Flights API - returns actual flight options with times, prices, stops
+- **Activities**: Google Events API - returns local events and activities with URLs
+- **Attractions**: Google Search/Top Sights - returns tourist attractions with official URLs
+
+Each method:
+- Makes async calls to SerpAPI
+- Parses JSON responses into Pydantic models
+- Implements budget filtering
+- Handles errors gracefully with logging
+- Returns empty lists on failures
+
+**Configuration** (`services/serpapi_config.py`):
+- Loads `SERPAPI_API_KEY` from environment
+- Provides default settings (currency, language, timeouts)
+- Validates required API key is present
+
+**Rate Limits**:
+- Free tier: 100 searches/month
+- Each trip plan uses ~4-5 API calls (hotels, flights, activities, attractions)
+- Plan for ~20-25 trips per month on free tier
 
 ## Environment Configuration
 
 Required:
-- `OPENAI_API_KEY` - Must be set in `.env` or environment
+- `OPENAI_API_KEY` - OpenAI API key for LLM calls (get from https://platform.openai.com/api-keys)
+- `SERPAPI_API_KEY` - SerpAPI key for real-time search (get from https://serpapi.com/)
 
 Optional:
 - `MODEL_NAME` - Override default model for all agents
+- `SERPAPI_CURRENCY` - Default currency for prices (default: USD)
+- `SERPAPI_LANGUAGE` - Default language for searches (default: en)
+- `SERPAPI_TIMEOUT` - API timeout in seconds (default: 30)
+- `SERPAPI_MAX_RESULTS` - Max results per search (default: 10)
 
 The application loads environment variables via `python-dotenv` in `main.py:main()`.
+
+## Additional Documentation
+
+- **`SERPAPI_IMPLEMENTATION.md`** - Comprehensive guide to SerpAPI integration, setup, and troubleshooting
+- **`README.md`** - Project overview and quick start guide
+- **`index.md`** - Complete project structure and file index
