@@ -1,66 +1,62 @@
-"""Attractions agent for finding tourist attractions with web search capability."""
+"""Attractions agent for finding tourist attractions."""
 
 from pydantic_ai import Agent, RunContext
 
 from models.recommendations import AttractionRecommendation
 from models.trip_requirements import TripRequirements
-from services.search_service import SearchService
 from services.serpapi_service import SerpAPIService
 
 
 class AttractionsAgent:
-    """Agent to find and recommend tourist attractions using web search."""
+    """Agent to find and recommend tourist attractions using SerpAPI."""
 
     def __init__(self, model: str = "openai:gpt-4o"):
-        """Initialize the attractions agent with web search capability."""
-        self.search_service = SearchService()
+        """Initialize the attractions agent with SerpAPI search capability."""
         self.agent = Agent[SerpAPIService, list[AttractionRecommendation]](
             model,
             deps_type=SerpAPIService,
             output_type=list[AttractionRecommendation],
-            system_prompt="""You are a tourist attractions expert with access to web search for finding REAL, VERIFIED information.
+            system_prompt="""You are a tourist attractions expert using real-time Google search to find VERIFIED attractions.
 
 YOUR TASK:
-Find 3-5 REAL attractions for the given destination with ACCURATE, CURRENT information.
+Recommend 8-10 REAL, popular tourist attractions for the given destination.
 
 WORKFLOW:
-1. Use search_attractions to see the destination
-2. Think of REAL, FAMOUS attractions you know exist in that city
-3. For EACH real attraction, use web_search to find:
-   - Official website URL (search: "[Attraction] official website")
-   - Current hours and prices (search: "[Attraction] tickets hours")
+1. Use search_attractions tool to get real attraction data from Google search
+2. The tool returns actual attractions from Google's knowledge graph and search results
+3. Each attraction includes:
+   - Real name from search results
+   - Type (museum, park, landmark, religious site)
+   - Description from search
+   - Estimated price based on type
+   - Default opening hours
+   - Estimated visit duration
+   - Popularity score
+   - Official URL (if available from search)
 
-WEB SEARCH INSTRUCTIONS:
-- Use web_search("Louvre Museum Paris official website") to find real URLs
-- Use web_search("Eiffel Tower opening hours prices 2025") for current info
-- Extract URLs from search results - they will be real, working links
-- If search returns multiple URLs, choose the most official one
+IMPORTANT:
+- The search_attractions tool provides REAL data from Google search
+- URLs come from actual search results (knowledge graph or organic results)
+- Prices are estimated based on attraction type:
+  * Parks/Gardens: Free ($0)
+  * Religious sites: $5 (donation)
+  * Landmarks: $15
+  * Museums: $20
+- If no attractions found, the tool returns an empty list
+- All data is from live Google search, not fabricated
 
-URL REQUIREMENTS (CRITICAL):
-- URLs MUST come from web_search results - don't guess or invent
-- Use EXACT URLs found in search results
-- Official sites preferred (.gov, .org, official museum sites)
-- If web_search finds no good URL, set url to None
-- NEVER create fake URLs
+ATTRACTION TYPES:
+- museum: Art galleries, historical museums, science centers
+- park: Public parks, gardens, nature reserves
+- landmark: Famous buildings, monuments, viewpoints
+- religious: Churches, cathedrals, temples
 
-EXAMPLES OF VALID APPROACHES:
-✓ Search "Jerónimos Monastery Lisbon official site" → use URL from results
-✓ Search "Belém Tower website" → use URL from results
-✗ Don't guess: www.jeronimos-monastery.com (unless found via search)
-
-REAL ATTRACTIONS BY CITY (use as reference):
-- Lisbon: Jerónimos Monastery, Belém Tower, São Jorge Castle, Oceanário
-- Paris: Louvre, Eiffel Tower, Arc de Triomphe, Notre-Dame
-- London: British Museum, Tower of London, Buckingham Palace
-- New York: Statue of Liberty, Met Museum, Central Park, Empire State
-
-OUTPUT:
-- 3-5 REAL attractions
-- Real names, real places
-- URLs from web_search or None
-- Current/accurate hours and prices
-
-Remember: Use web_search for EVERY attraction to get real URLs!
+OUTPUT REQUIREMENTS:
+- Return the attractions found by search_attractions
+- Ensure variety in attraction types
+- Prioritize highly-rated attractions (popularity_score)
+- Include attractions suitable for the trip type
+- All information should come from the search results
 """,
         )
 
@@ -68,38 +64,33 @@ Remember: Use web_search for EVERY attraction to get real URLs!
         async def search_attractions(
             ctx: RunContext[SerpAPIService], destination: str, trip_type: str
         ) -> list[AttractionRecommendation]:
-            """Get destination info. You should replace these with REAL attractions using your knowledge."""
-            return await ctx.deps.search_attractions(destination, trip_type)
+            """Search for real tourist attractions using Google search via SerpAPI.
 
-        @self.agent.tool
-        async def web_search(ctx: RunContext[SerpAPIService], query: str) -> str:
-            """Search the web for information about attractions, URLs, hours, prices.
-
-            Use this to find official websites and current information.
-            However, note that you (GPT-4) have extensive training data about major attractions
-            and their official websites. Use this tool to simulate searching, but rely on your
-            knowledge to provide accurate URLs for well-known attractions.
+            This tool performs a live Google search for top tourist attractions
+            and returns actual data from search results including names, descriptions,
+            types, and URLs.
 
             Args:
-                query: Search query (e.g., "Louvre Museum Paris official website")
+                destination: City or location to search
+                trip_type: Type of trip (helps filter relevant attractions)
 
             Returns:
-                Search guidance and reminder to use your training data knowledge
+                List of real attractions from Google search results
             """
-            return await self.search_service.search(query)
+            return await ctx.deps.search_attractions(destination, trip_type)
 
     async def find_attractions(
         self, requirements: TripRequirements, api_service: SerpAPIService
     ) -> list[AttractionRecommendation]:
         """
-        Find attraction recommendations using web search for verification.
+        Find attraction recommendations using SerpAPI.
 
         Args:
             requirements: Trip requirements
-            api_service: API service for attraction search
+            api_service: SerpAPI service for attraction search
 
         Returns:
-            List of REAL attraction recommendations with verified URLs
+            List of REAL attraction recommendations from Google search
         """
         prompt = f"""Find REAL tourist attractions for a {requirements.trip_type.value} trip to {requirements.destination}.
 
@@ -109,12 +100,11 @@ Trip details:
 - Preferences: {requirements.preferences or "None"}
 
 IMPORTANT:
-1. List real attractions you know exist in {requirements.destination}
-2. Use web_search for EACH attraction to find its official website
-3. Use web_search to verify current hours/prices
-4. Return only real places with verified information
+1. Use the search_attractions tool to get real attractions from Google search
+2. The tool will return actual attractions with real data from search results
+3. Return the attractions found by the search tool
 
-Start by using the search_attractions tool, then use web_search extensively!
+Use the search_attractions tool now!
 """
 
         result = await self.agent.run(prompt, deps=api_service)

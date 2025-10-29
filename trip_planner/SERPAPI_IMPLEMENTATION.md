@@ -91,10 +91,12 @@ uv run main.py
 - **Supports:** Both outbound and return flights
 
 ### Activities Search
-- **Engine:** `google_events`
-- **Parameters:** destination + trip type query
+- **Engine:** `google` (web search, not events)
+- **Parameters:** destination + trip type query with "best" keyword
 - **Returns:** Activity names, descriptions, prices, durations, categories
 - **Budget Filtering:** Only returns activities within budget
+- **Smart Price Estimation:** Infers prices based on activity type keywords (free parks, $20 museums, $75 tours, etc.)
+- **Duration Estimation:** Infers duration from activity type (1.5-5 hours)
 
 ### Attractions Search
 - **Engine:** `google` (general search for top sights)

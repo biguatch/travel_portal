@@ -218,7 +218,7 @@ class SerpAPIService:
         self, destination: str, trip_type: str, budget: float
     ) -> list[ActivityRecommendation]:
         """
-        Search for activities using Google Events API.
+        Search for activities using Google Web Search.
 
         Args:
             destination: Destination city/location
@@ -233,18 +233,20 @@ class SerpAPIService:
 
             # Prepare search query based on trip type
             query_map = {
-                "family": f"family activities things to do in {destination}",
-                "romantic": f"romantic activities couples things to do in {destination}",
-                "adventure": f"adventure activities outdoor things to do in {destination}",
-                "solo": f"solo travel activities things to do in {destination}",
-                "business": f"business networking events in {destination}",
-                "relaxation": f"spa relaxation wellness activities in {destination}",
+                "family": f"best family activities things to do in {destination}",
+                "romantic": f"best romantic activities couples things to do in {destination}",
+                "adventure": f"best adventure activities outdoor things to do in {destination}",
+                "solo": f"best solo travel activities things to do in {destination}",
+                "business": f"best business activities networking in {destination}",
+                "relaxation": f"best spa relaxation wellness activities in {destination}",
             }
-            query = query_map.get(trip_type.lower(), f"activities things to do in {destination}")
+            query = query_map.get(
+                trip_type.lower(), f"best activities things to do in {destination}"
+            )
 
-            # Prepare search parameters
+            # Prepare search parameters for Google web search
             params = {
-                "engine": "google_events",
+                "engine": "google",
                 "q": query,
                 "hl": self.config.default_language,
                 "gl": "us",
@@ -255,22 +257,18 @@ class SerpAPIService:
 
             # Parse and transform results
             activities = []
-            events_results = results.get("events_results", [])
+            organic_results = results.get("organic_results", [])
 
-            for event in events_results[: self.config.max_results_per_search]:
+            for result in organic_results[: self.config.max_results_per_search]:
                 try:
-                    # Extract price (default to reasonable amount if not specified)
-                    price_str = event.get("ticket_info", [{}])[0].get("price", "$50")
-                    try:
-                        price = float(price_str.replace("$", "").replace(",", "").split()[0])
-                    except (ValueError, IndexError):
-                        price = 50.0  # Default price
+                    title = result.get("title", "Local Activity")
+                    snippet = result.get("snippet", "Enjoy this local activity")
+                    url = result.get("link", "")
+                    title_lower = title.lower()
+                    snippet_lower = snippet.lower()
+                    combined_text = f"{title_lower} {snippet_lower}"
 
-                    # Skip if exceeds budget
-                    if price > budget:
-                        continue
-
-                    # Determine category based on trip type and event info
+                    # Determine category based on trip type and content
                     category_map = {
                         "family": "family",
                         "romantic": "romantic",
@@ -281,24 +279,81 @@ class SerpAPIService:
                     }
                     category = category_map.get(trip_type.lower(), "cultural")
 
-                    # Determine best time
-                    date_info = event.get("date", {})
-                    when = date_info.get("when", "")
-                    best_time = "Morning"
-                    if "evening" in when.lower() or "night" in when.lower():
-                        best_time = "Evening"
-                    elif "afternoon" in when.lower():
-                        best_time = "Afternoon"
+                    # Smart price estimation based on keywords
+                    price = 50.0  # Default price
 
-                    # Extract URL - check multiple possible fields
-                    url = event.get("link") or event.get("url") or event.get("website")
+                    # Free/Low cost activities
+                    if any(
+                        word in combined_text
+                        for word in ["free", "park", "walk", "beach", "garden", "trail"]
+                    ):
+                        price = 0.0
+                    # Museums and cultural sites
+                    elif any(
+                        word in combined_text
+                        for word in ["museum", "gallery", "exhibition", "monument"]
+                    ):
+                        price = 20.0
+                    # Tours and guided experiences
+                    elif any(word in combined_text for word in ["tour", "guide", "cruise", "boat"]):
+                        price = 75.0
+                    # Adventure activities
+                    elif any(
+                        word in combined_text
+                        for word in ["zip", "climb", "dive", "surf", "ski", "adventure"]
+                    ):
+                        price = 100.0
+                    # Dining and entertainment
+                    elif any(
+                        word in combined_text
+                        for word in ["restaurant", "dinner", "show", "theater", "concert"]
+                    ):
+                        price = 80.0
+                    # Spa and wellness
+                    elif any(word in combined_text for word in ["spa", "massage", "wellness"]):
+                        price = 90.0
+
+                    # Skip if exceeds budget
+                    if price > budget:
+                        continue
+
+                    # Determine best time based on keywords
+                    best_time = "Morning"
+                    if any(
+                        word in combined_text
+                        for word in ["evening", "night", "sunset", "dinner", "nightlife"]
+                    ):
+                        best_time = "Evening"
+                    elif any(word in combined_text for word in ["afternoon", "lunch", "matinee"]):
+                        best_time = "Afternoon"
+                    elif any(word in combined_text for word in ["sunrise", "breakfast", "morning"]):
+                        best_time = "Morning"
+                    else:
+                        # Default to morning for outdoor/sightseeing, evening for dining/shows
+                        if category in ["outdoor", "family", "cultural"]:
+                            best_time = "Morning"
+                        else:
+                            best_time = "Afternoon"
+
+                    # Estimate duration based on activity type
+                    duration_hours = 3.0  # Default
+                    if any(word in combined_text for word in ["tour", "museum", "gallery"]):
+                        duration_hours = 2.5
+                    elif any(
+                        word in combined_text for word in ["hike", "trek", "day trip", "cruise"]
+                    ):
+                        duration_hours = 5.0
+                    elif any(word in combined_text for word in ["walk", "visit", "quick"]):
+                        duration_hours = 1.5
+                    elif any(word in combined_text for word in ["dinner", "show", "performance"]):
+                        duration_hours = 2.0
 
                     # Create activity recommendation
                     activity = ActivityRecommendation(
-                        name=event.get("title", "Local Activity"),
-                        description=event.get("description", "Enjoy this local activity")[:200],
+                        name=title,
+                        description=snippet[:200],
                         price=price,
-                        duration_hours=3.0,  # Default duration
+                        duration_hours=duration_hours,
                         category=category,
                         best_time=best_time,
                         url=url,

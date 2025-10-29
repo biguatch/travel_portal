@@ -215,7 +215,7 @@ for msg in result.new_messages():
 The `SerpAPIService` provides real-time search capabilities:
 - **Hotels**: Google Hotels API - returns real hotel listings with prices, ratings, amenities
 - **Flights**: Google Flights API - returns actual flight options with times, prices, stops
-- **Activities**: Google Events API - returns local events and activities with URLs
+- **Activities**: Google Web Search - returns activities and things to do with smart price estimation based on keywords
 - **Attractions**: Google Search/Top Sights - returns tourist attractions with official URLs
 
 Each method:
