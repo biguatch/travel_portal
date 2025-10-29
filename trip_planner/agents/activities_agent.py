@@ -27,7 +27,7 @@ Consider:
 - Mix of activity types (cultural, outdoor, dining, etc.)
 - Local experiences vs. tourist attractions
 
-Return a curated list of 3-5 diverse activities that match the trip type and budget.
+Return a curated list of 8-10 diverse activities that match the trip type and budget.
 Include a good mix of categories and price points.
 """,
         )

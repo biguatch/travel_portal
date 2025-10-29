@@ -1,6 +1,7 @@
 """Conversation agent for gathering trip requirements."""
 
 from pydantic_ai import Agent
+from typing_extensions import Optional
 
 from models.trip_requirements import TripRequirements
 
@@ -56,7 +57,7 @@ Budget considerations:
         )
 
     async def gather_requirements(
-        self, user_message: str, message_history: list = None
+        self, user_message: str, message_history: Optional[list] = None
     ) -> tuple[TripRequirements | None, list, str]:
         """
         Gather trip requirements from user conversation.
